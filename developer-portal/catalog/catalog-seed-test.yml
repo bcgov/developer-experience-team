@@ -22,3 +22,4 @@ spec:
         - https://github.com/bcgov/connected-services-techdocs/blob/test/secure-data-exchange/catalog-info.yaml
         - https://github.com/bcgov/efv-itk-docs/blob/test/catalog-info.yaml
         - https://github.com/bcgov/adr/blob/dev/catalog-info.yaml
+        - https://github.com/bcgov/ai-development-docs-devhub/blob/main/catalog-info.yaml
