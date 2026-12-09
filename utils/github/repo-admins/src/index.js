@@ -22,14 +22,16 @@ function csvField(value = '') {
  * an empty login so every requested repo appears in the output.
  */
 export function toCsv(results) {
-  const rows = [['repo', 'login', 'access', 'error']];
+  const rows = [['repo', 'login', 'email', 'access', 'error']];
   for (const { repo, admins, error } of results) {
     if (error) {
-      rows.push([repo, '', '', error]);
+      rows.push([repo, '', '', '', error]);
     } else if (admins.length === 0) {
-      rows.push([repo, '', '', '']);
+      rows.push([repo, '', '', '', '']);
     } else {
-      admins.forEach(({ login, access }) => rows.push([repo, login, access, '']));
+      admins.forEach(({ login, email = '', access }) =>
+        rows.push([repo, login, email, access, '']),
+      );
     }
   }
   return `${rows.map((row) => row.map(csvField).join(',')).join('\n')}\n`;

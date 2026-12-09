@@ -21,6 +21,10 @@ Use the least privilege needed:
   - Organization permissions: **Members** – read
 - **Classic token**: `repo` and `read:org` scopes
 
+The token must also have access to the organization's SAML
+identity provider through GraphQL. Users without a linked SAML name ID have an
+empty `email` column.
+
 ## Setup
 
 ```bash
@@ -60,7 +64,7 @@ npm start -- --file repos.txt --output admins.csv
 
 ## Output
 
-CSV with the columns `repo,login,access,error`:
+CSV with the columns `repo,login,email,access,error`:
 
 - `access` is `direct` when the user was added to the repo directly (including
   outside collaborators), or `inherited` when admin comes from a team or the
@@ -73,11 +77,11 @@ CSV with the columns `repo,login,access,error`:
 Example:
 
 ```csv
-repo,login,access,error
-bcgov/my-repo,alice,direct,
-bcgov/my-repo,bob,inherited,
-bcgov-c/another-repo,,,
-bcgov/missing-repo,,,Not found or token lacks access
+repo,login,email,access,error
+bcgov/my-repo,alice,alice@example.gov,direct,
+bcgov/my-repo,bob,bob@example.gov,inherited,
+bcgov-c/another-repo,,,,
+bcgov/missing-repo,,,,Not found or token lacks access
 ```
 
 ## How it works
@@ -85,7 +89,11 @@ bcgov/missing-repo,,,Not found or token lacks access
 For each repo, the script lists collaborators with `admin` permission
 (`GET /repos/{owner}/{repo}/collaborators?permission=admin`) and removes the
 organization owners (`GET /orgs/{org}/members?role=admin`, fetched once per org).
-All API calls are paginated.
+All REST API calls are paginated. SSO identities are retrieved by GitHub login
+through `organization.samlIdentityProvider.externalIdentities(first: 1,
+login: $login)`. Results are cached per lowercase organization and login,
+including concurrent lookups and users without a linked SAML name ID. Failed
+lookups are logged and can be retried.
 
 ## Logging
 

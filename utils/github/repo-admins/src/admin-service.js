@@ -1,6 +1,83 @@
 import { GH_API_HEADER } from '@bcgov/github-common';
 import { logger } from './logger.js';
 
+const samlIdentityEmailCache = new Map();
+
+/**
+ * Gets the SSO name ID for a GitHub login through organization GraphQL.
+ * Results and in-flight requests are cached by lowercase organization and login.
+ * @param {import('octokit').Octokit} octokit
+ * @param {string} login
+ * @param {string} org
+ * @returns {Promise<Map<string, string>>} lowercase login to SSO name ID
+ */
+export async function getSamlIdentityEmails(octokit, login, org) {
+  const loginKey = login.toLowerCase();
+  const cacheKey = `${org.toLowerCase()}/${loginKey}`;
+  if (samlIdentityEmailCache.has(cacheKey)) {
+    return samlIdentityEmailCache.get(cacheKey);
+  }
+
+  const lookup = (async () => {
+    const query = `query($login: String!, $org: String!) {
+        organization(login: $org) {
+          samlIdentityProvider {
+            externalIdentities(first: 1, login: $login) {
+              edges {
+                node {
+                  user {
+                    login
+                  }
+                  samlIdentity {
+                    nameId
+                  }
+                }
+              }
+            }
+          }
+        }
+      }`;
+
+    const response = await octokit.graphql(query, { org, login });
+    const identities =
+      response.organization?.samlIdentityProvider?.externalIdentities;
+    if (!identities) {
+      throw new Error(`SAML identities are unavailable for org "${org}" or the token lacks access.`);
+    }
+
+    const emails = new Map();
+    for (const { node } of identities.edges) {
+      const identityLogin = node?.user?.login;
+      const nameId = node?.samlIdentity?.nameId;
+      if (identityLogin?.toLowerCase() === loginKey && nameId) {
+        emails.set(loginKey, nameId);
+      }
+    }
+    return emails;
+  })();
+
+  lookup.catch(() => samlIdentityEmailCache.delete(cacheKey));
+  samlIdentityEmailCache.set(cacheKey, lookup);
+  return lookup;
+}
+
+/**
+ * Gets the SSO name ID for one GitHub login.
+ * @param {import('octokit').Octokit} octokit
+ * @param {string} login
+ * @param {string} org
+ * @returns {Promise<string>}
+ */
+export async function getSamlIdentityEmail(octokit, login, org) {
+  const emails = await getSamlIdentityEmails(octokit, login, org);
+  return emails.get(login.toLowerCase()) ?? '';
+}
+
+/** Clears cached SAML identity mappings. Primarily useful for tests. */
+export function clearSamlIdentityEmailCache() {
+  samlIdentityEmailCache.clear();
+}
+
 /**
  * Returns the lowercase logins of all owners of an organization.
  * @param {import('octokit').Octokit} octokit
@@ -76,6 +153,19 @@ export async function findRepoAdmins(octokit, repos) {
 
       logger.info(`Loading admins for ${fullName}`);
       const admins = await getRepoAdmins(octokit, owner, repo, orgOwners);
+
+      for (const admin of admins) {
+        logger.info(`Loading SSO email address for ${admin.login}`);
+        admin.email = await getSamlIdentityEmail(octokit, admin.login, owner)
+          .catch((error) => {
+            logger.error(
+              { err: error, org: owner, login: admin.login },
+              `Error loading SSO email address for ${admin.login}: ${error.message}`,
+            );
+            return '';
+          });
+      }
+
       logger.info({ repo: fullName, admins }, `Found ${admins.length} non-owner admin(s) for ${fullName}`);
       results.push({ repo: fullName, admins });
     } catch (error) {
